@@ -2,7 +2,7 @@
 // in virtual milliseconds. Every request arrives, is routed, waits in a server's
 // queue, is served by a worker and returns, or fails: dropped by a full queue,
 // timed out on a dead server, or refused when no server is healthy.
-import { MinHeap } from './heap.js';
+import { MinHeap } from './heap';
 
 const NET = 10; // ms each way between the balancer and a server
 const TIMEOUT = 600; // ms before the balancer gives up on a silent server
@@ -13,7 +13,9 @@ const SIGMA = 0.5; // spread of service times (lognormal)
 const WINDOW = 10_000; // ms of history behind the live stats
 const CLIENTS = 40;
 
-export const ALGORITHMS = {
+export type AlgoKey = 'roundRobin' | 'random' | 'leastConn' | 'p2c' | 'ewma' | 'hashing';
+
+export const ALGORITHMS: Record<AlgoKey, { name: string; desc: string }> = {
   roundRobin: {
     name: 'Round robin',
     desc: 'Each server in turn, regardless of how busy it is. Simple and even, until one server is slower than the rest.',
@@ -41,7 +43,7 @@ export const ALGORITHMS = {
 };
 
 // Seeded randomness so a comparison replays exactly the same traffic.
-function mulberry32(seed) {
+function mulberry32(seed: number) {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -52,7 +54,7 @@ function mulberry32(seed) {
   };
 }
 
-function hash(str) {
+function hash(str: string) {
   let h = 2166136261;
   for (let i = 0; i < str.length; i++) {
     h ^= str.charCodeAt(i);
@@ -61,19 +63,80 @@ function hash(str) {
   return h >>> 0;
 }
 
-export function percentile(sorted, q) {
+export function percentile(sorted: number[], q: number): number | null {
   if (!sorted.length) return null;
   return sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
 }
 
+export interface Server {
+  name: string;
+  /** Service time multiplier: 2.5 means 2.5× slower. */
+  speed: number;
+  workers: number;
+  /** Queue slots. */
+  cap: number;
+  busy: number;
+  queue: Request[];
+  up: boolean;
+  healthy: boolean;
+  misses: number;
+  /** Requests the balancer has sent and not heard back about. */
+  active: number;
+  ewma: number;
+  served: number;
+  removed?: boolean;
+}
+
+export interface Request {
+  id: number;
+  client: number;
+  t0: number;
+  server?: Server;
+  queuedAt?: number;
+  startedAt?: number;
+  lost?: boolean;
+}
+
+export type EventType = 'reach' | 'finish' | 'reply' | 'timeout';
+interface SimEvent { t: number; type: EventType; req: Request; ok?: boolean; why?: string; seq: number }
+
+export type NoteKind = 'info' | 'ok' | 'warn';
+export interface Note { t: number; text: string; kind: NoteKind }
+
+export type Emitted = 'routed' | 'refused' | 'done' | 'failed';
+export interface EmitData { req: Request; server?: Server; why?: string }
+export type Listener = (type: Emitted, data: EmitData) => void;
+
+export interface ServerSpec { speed?: number; workers?: number }
+export interface SimOptions { seed?: number; rps?: number; algo?: AlgoKey; servers?: ServerSpec[] }
+
 export class Sim {
-  constructor({ seed = 1, rps = 180, algo = 'roundRobin', servers } = {}) {
+  rng: () => number;
+  trafficRng: () => number;
+  now: number;
+  rps: number;
+  algo: AlgoKey;
+  events: MinHeap<SimEvent>;
+  seq: number;
+  log: Note[];
+  done: { t: number; lat: number }[];
+  failed: { t: number; why: string }[];
+  series: { t: number; p95: number | null }[];
+  listeners: Set<Listener>;
+  rr: number;
+  servers: Server[];
+  ring: { h: number; s: Server }[] = [];
+  nextArrival: number;
+  nextHealth: number;
+  nextSample: number;
+
+  constructor({ seed = 1, rps = 180, algo = 'roundRobin', servers }: SimOptions = {}) {
     this.rng = mulberry32(seed);
     this.trafficRng = mulberry32(seed * 7919 + 13); // arrivals, independent of routing choices
     this.now = 0;
     this.rps = rps;
     this.algo = algo;
-    this.events = new MinHeap();
+    this.events = new MinHeap<SimEvent>();
     this.seq = 0;
     this.log = [];
     this.done = []; // { t, lat }
@@ -91,8 +154,8 @@ export class Sim {
 
   // --- Setup ------------------------------------------------------------------------
 
-  addServer({ speed = 1, workers = 4 } = {}, silent = false) {
-    const s = {
+  addServer({ speed = 1, workers = 4 }: ServerSpec = {}, silent = false): Server {
+    const s: Server = {
       name: `server-${this.servers.length + 1}`,
       speed, // service time multiplier: 2.5 means 2.5× slower
       workers,
@@ -124,19 +187,19 @@ export class Sim {
     this.note(`${s.name} left the pool`);
   }
 
-  note(text, kind = 'info') {
+  note(text: string, kind: NoteKind = 'info') {
     this.log.unshift({ t: this.now, text, kind });
     if (this.log.length > 50) this.log.pop();
   }
 
-  on(fn) { this.listeners.add(fn); }
-  emit(type, data) { for (const fn of this.listeners) fn(type, data); }
+  on(fn: Listener) { this.listeners.add(fn); }
+  emit(type: Emitted, data: EmitData) { for (const fn of this.listeners) fn(type, data); }
 
   gap() {
     return this.rps > 0 ? -Math.log(1 - this.trafficRng()) * (1000 / this.rps) : Infinity;
   }
 
-  serviceTime(server) {
+  serviceTime(server: Server) {
     // Lognormal around the mean, Box–Muller for the normal draw.
     const u = 1 - this.rng(), v = this.rng();
     const z = Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
@@ -158,10 +221,10 @@ export class Sim {
     this.ring.sort((a, b) => a.h - b.h);
   }
 
-  pick(client) {
+  pick(client: number): Server | null {
     const c = this.candidates();
     if (!c.length) return null;
-    const leastBusy = (list) => {
+    const leastBusy = (list: Server[]) => {
       let best = list[0];
       for (const s of list) if (s.active < best.active || (s.active === best.active && this.rng() < 0.5)) best = s;
       return best;
@@ -179,7 +242,7 @@ export class Sim {
         return c[a].active <= c[b].active ? c[a] : c[b];
       }
       case 'ewma': {
-        let best = null, score = Infinity;
+        let best: Server | null = null, score = Infinity;
         for (const s of c) {
           const v = s.ewma * (s.active + 1);
           if (v < score) { score = v; best = s; }
@@ -198,11 +261,11 @@ export class Sim {
 
   // --- Events -------------------------------------------------------------------------------
 
-  push(t, type, data) {
+  push(t: number, type: EventType, data: Omit<SimEvent, 't' | 'type' | 'seq'>) {
     this.events.push({ t, type, ...data, seq: this.seq++ }, t + this.seq * 1e-9);
   }
 
-  step(dt) {
+  step(dt: number) {
     const until = this.now + dt;
     for (;;) {
       const tEvent = this.events.size ? this.events.peekPri() : Infinity;
@@ -219,7 +282,7 @@ export class Sim {
 
   arrive() {
     const client = Math.floor(CLIENTS * this.trafficRng() ** 1.6); // some clients are busier than others
-    const req = { id: this.seq++, client, t0: this.now };
+    const req: Request = { id: this.seq++, client, t0: this.now };
     const s = this.pick(client);
     if (!s) {
       this.fail(req, 'no healthy servers');
@@ -232,9 +295,9 @@ export class Sim {
     this.push(this.now + NET, 'reach', { req });
   }
 
-  handle(ev) {
+  handle(ev: SimEvent) {
     const { req } = ev;
-    const s = req.server;
+    const s = req.server!;
     if (ev.type === 'reach') {
       if (!s.up || s.removed) { this.push(req.t0 + TIMEOUT, 'timeout', { req }); return; }
       if (s.busy < s.workers) this.start(s, req);
@@ -244,7 +307,7 @@ export class Sim {
       if (req.lost) return; // the server crashed mid-request
       s.busy--;
       s.served++;
-      const spent = this.now - req.startedAt + (req.startedAt - req.queuedAt);
+      const spent = this.now - req.startedAt! + (req.startedAt! - req.queuedAt!);
       s.ewma = 0.85 * s.ewma + 0.15 * spent;
       this.push(this.now + NET, 'reply', { req, ok: true });
       const next = s.queue.shift();
@@ -255,7 +318,7 @@ export class Sim {
         this.done.push({ t: this.now, lat: this.now - req.t0 });
         this.emit('done', { req });
       } else {
-        this.fail(req, ev.why);
+        this.fail(req, ev.why!);
         this.emit('failed', { req, server: s, why: ev.why });
       }
     } else if (ev.type === 'timeout') {
@@ -265,7 +328,7 @@ export class Sim {
     }
   }
 
-  start(s, req) {
+  start(s: Server, req: Request) {
     s.busy++;
     req.queuedAt = req.queuedAt ?? this.now;
     req.startedAt = this.now;
@@ -273,7 +336,7 @@ export class Sim {
     this.push(this.now + this.serviceTime(s), 'finish', { req });
   }
 
-  fail(req, why) {
+  fail(_req: Request, why: string) {
     this.failed.push({ t: this.now, why });
   }
 
@@ -316,12 +379,12 @@ export class Sim {
     };
   }
 
-  setAlgo(algo) {
+  setAlgo(algo: AlgoKey) {
     this.algo = algo;
     this.note(`Switched to ${ALGORITHMS[algo].name.toLowerCase()}`);
   }
 
-  crash(s, silent = false) {
+  crash(s: Server, silent = false) {
     if (!s.up) return;
     s.up = false;
     // Requests on the dead server are lost; the balancer only learns by timing out.
@@ -332,9 +395,9 @@ export class Sim {
     if (!silent) this.note(`${s.name} crashed`, 'warn');
   }
 
-  lostInFlight(s) {
+  lostInFlight(s: Server) {
     // Requests being served when the server died never finish; time them out.
-    const pending = [];
+    const pending: SimEvent[] = [];
     while (this.events.size) pending.push(this.events.pop());
     for (const ev of pending) {
       if (ev.type === 'finish' && ev.req.server === s) {
@@ -346,12 +409,12 @@ export class Sim {
     }
   }
 
-  recover(s) {
+  recover(s: Server) {
     s.up = true;
     this.note(`${s.name} came back up`, 'ok');
   }
 
-  setSpeed(s, speed, label) {
+  setSpeed(s: Server, speed: number, label: string) {
     if (s.speed === speed) return;
     s.speed = speed;
     this.note(`${s.name} now ${label}`, speed > 1 ? 'warn' : 'ok');
@@ -359,11 +422,13 @@ export class Sim {
 }
 
 // Replays the same seeded traffic through every algorithm.
-export function compareAll({ rps, servers, seconds = 40, seed = 42 }) {
-  return Object.keys(ALGORITHMS).map((algo) => {
+export interface Comparison { algo: AlgoKey; p50: number | null; p99: number | null; errorRate: number; served: number }
+
+export function compareAll({ rps, servers, seconds = 40, seed = 42 }: { rps: number; servers: ServerSpec[]; seconds?: number; seed?: number }): Comparison[] {
+  return (Object.keys(ALGORITHMS) as AlgoKey[]).map((algo) => {
     const sim = new Sim({ seed, rps, algo, servers });
     sim.step(5000); // warm up
-    const done = [];
+    const done: number[] = [];
     let failed = 0;
     const startT = sim.now;
     sim.on((type, data) => {

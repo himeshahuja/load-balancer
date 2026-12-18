@@ -42,7 +42,7 @@ Round robin and random keep sending the slow server its full share until its que
 
 ## The model
 
-A discrete-event simulation in virtual milliseconds (`js/sim.js`):
+A discrete-event simulation in virtual milliseconds (`src/sim/sim.ts`):
 
 - **Arrivals:** Poisson, from 40 clients with uneven activity.
 - **Network:** 10 ms each way between the balancer and a server.
@@ -51,16 +51,23 @@ A discrete-event simulation in virtual milliseconds (`js/sim.js`):
 
 ## Checked
 
-`node tests/check.mjs` runs:
+`npm test` runs:
 
-- 120 chaotic runs: every algorithm through random crashes, recoveries, slowdowns, pool changes and traffic swings, 1.3 million requests in all. It checks that every routed request ends exactly once, that workers and queues never exceed their limits, that in-flight counts never go negative, and that nothing is ever routed to a server marked unhealthy.
-- Consistent hashing never moving a client while the pool is stable.
-- The adaptive algorithms beating round robin's p99 when one server is slow.
+- **Chaos:** runs under every algorithm with random crashes, recoveries, slowdowns, pool changes and traffic swings. Every routed request must end exactly once, no request may go to an unhealthy server, and worker, queue and in-flight counts must stay in range.
+- **Hashing:** with a stable pool, no client's requests ever move to a different server.
+- **Tail latency:** with one slow server, least connections, power of two choices and least response time all beat round robin on p99.
 
-All pass.
-
-No build step. To run locally:
+## Development
 
 ```sh
-python3 -m http.server 8000
+npm install
+npm run dev     # local dev server
+npm test        # the checks above
+npm run build   # production build in dist/
 ```
+
+- `src/sim/sim.ts`: the discrete-event simulation and the six algorithms
+- `src/view/scene.ts`: draws the balancer, servers and requests, and runs the demo
+- `src/App.tsx`: the panel, comparison table, server menu and animation loop
+
+Every push to `main` runs the tests, builds the site and publishes it to GitHub Pages.

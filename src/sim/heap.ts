@@ -1,15 +1,13 @@
 // Binary min-heap keyed by a numeric priority.
-export class MinHeap {
-  constructor() {
-    this.items = [];
-    this.pris = [];
-  }
+export class MinHeap<T> {
+  items: T[] = [];
+  pris: number[] = [];
 
   get size() { return this.items.length; }
 
   peekPri() { return this.pris.length ? this.pris[0] : Infinity; }
 
-  push(item, pri) {
+  push(item: T, pri: number) {
     const { items, pris } = this;
     let i = items.length;
     items.push(item);
@@ -25,11 +23,11 @@ export class MinHeap {
     pris[i] = pri;
   }
 
-  pop() {
+  pop(): T {
     const { items, pris } = this;
     const top = items[0];
-    const lastItem = items.pop();
-    const lastPri = pris.pop();
+    const lastItem = items.pop()!;
+    const lastPri = pris.pop()!;
     const n = items.length;
     if (n) {
       let i = 0;
