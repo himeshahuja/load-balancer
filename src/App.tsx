@@ -1,6 +1,7 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { ALGORITHMS, type AlgoKey, type Comparison, type Server, compareAll } from './sim/sim';
 import { SERVER_SPEEDS, Scene, readColors, speedIndex, speedLabel } from './view/scene';
+import { Button, Paper } from './design';
 
 const SPEEDS = [0.1, 0.25, 0.5, 1, 2];
 const MAX_SERVERS = 8;
@@ -123,9 +124,10 @@ export default function App() {
   const menuSpeed = menu ? speedLabel(menu.server.speed) || 'normal' : '';
 
   return (
-    <>
+    <Paper>
       <header className="bar">
         <div>
+          <p className="label"><span className="label__mark" />Distributed systems</p>
           <h1>Load Balancer</h1>
           <p className="sub">Every request has to go somewhere. How the balancer chooses decides how slow the slowest ones get.</p>
         </div>
@@ -164,16 +166,18 @@ export default function App() {
             <li><i className="sw sw--idle" />Idle worker</li>
             <li><i className="sw sw--queue" />Queued request</li>
             <li><i className="dot dot--ok" />Request</li>
-            <li><i className="dot dot--err" />Failed request</li>
+            <li><i className="cross" />Failed request</li>
           </ul>
         </section>
 
         <aside className="panel">
           <label className="field">
             <span>Algorithm</span>
-            <select value={algo} onChange={(e) => { takeOver(); s.setAlgo(e.target.value as AlgoKey); }}>
-              {ALGO_KEYS.map((k) => <option key={k} value={k}>{ALGORITHMS[k].name}</option>)}
-            </select>
+            <span className="select">
+              <select className="field__input" value={algo} onChange={(e) => { takeOver(); s.setAlgo(e.target.value as AlgoKey); }}>
+                {ALGO_KEYS.map((k) => <option key={k} value={k}>{ALGORITHMS[k].name}</option>)}
+              </select>
+            </span>
           </label>
           <p className="desc">{ALGORITHMS[algo].desc}</p>
 
@@ -194,7 +198,7 @@ export default function App() {
             <div><dt>p50</dt><dd>{ms(st.p50)}</dd></div>
             <div><dt>p99</dt><dd>{ms(st.p99)}</dd></div>
             <div><dt>Served</dt><dd>{Math.round(st.throughput)}/s</dd></div>
-            <div><dt>Failed</dt><dd style={st.errors >= 1 ? { color: 'var(--down)' } : undefined}>{Math.round(st.errors)}/s</dd></div>
+            <div><dt>Failed</dt><dd className={st.errors >= 1 ? 'bad' : undefined}>{Math.round(st.errors)}/s</dd></div>
           </dl>
 
           <div>
@@ -203,8 +207,8 @@ export default function App() {
           </div>
 
           <div className="row">
-            <button
-              type="button" className="btn btn--primary" style={{ flex: 1 }} disabled={comparing}
+            <Button
+              type="button" style={{ flex: 1 }} disabled={comparing}
               onClick={() => {
                 takeOver();
                 setComparing(true);
@@ -216,7 +220,7 @@ export default function App() {
               }}
             >
               {comparing ? 'Comparing…' : 'Compare all'}
-            </button>
+            </Button>
           </div>
           {results && (
             <table>
@@ -239,21 +243,23 @@ export default function App() {
             <input type="range" min="0" max="10" step="1" value={newSpeed} aria-label="New server speed" onChange={(e) => setNewSpeed(Number(e.target.value))} />
           </label>
           <div className="row">
-            <select aria-label="New server workers" value={newWorkers} onChange={(e) => setNewWorkers(Number(e.target.value))}>
-              <option value="2">2 workers</option>
-              <option value="4">4 workers</option>
-              <option value="8">8 workers</option>
-            </select>
+            <span className="select">
+              <select className="field__input" aria-label="New server workers" value={newWorkers} onChange={(e) => setNewWorkers(Number(e.target.value))}>
+                <option value="2">2 workers</option>
+                <option value="4">4 workers</option>
+                <option value="8">8 workers</option>
+              </select>
+            </span>
           </div>
           <div className="row">
-            <button
-              type="button" className="btn" disabled={sim.servers.length >= MAX_SERVERS}
+            <Button
+              type="button" variant="secondary" disabled={sim.servers.length >= MAX_SERVERS}
               onClick={() => { takeOver(); if (sim.servers.length < MAX_SERVERS) sim.addServer({ speed: SERVER_SPEEDS[newSpeed], workers: newWorkers }); tick(); }}
             >
               Add server
-            </button>
-            <button type="button" className="btn" disabled={sim.servers.length <= 2} onClick={() => { takeOver(); sim.removeServer(); tick(); }}>Remove</button>
-            <button type="button" className="btn play" onClick={() => setRunning((r) => !r)}>{running ? 'Pause' : 'Play'}</button>
+            </Button>
+            <Button type="button" variant="secondary" disabled={sim.servers.length <= 2} onClick={() => { takeOver(); sim.removeServer(); tick(); }}>Remove</Button>
+            <Button type="button" variant="secondary" data-play onClick={() => setRunning((r) => !r)}>{running ? 'Pause' : 'Play'}</Button>
           </div>
           <label className="field">
             <span>Speed <b>{SPEEDS[speedIdx]}×</b></span>
@@ -269,6 +275,6 @@ export default function App() {
           </ol>
         </aside>
       </main>
-    </>
+    </Paper>
   );
 }

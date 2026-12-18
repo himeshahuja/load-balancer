@@ -161,10 +161,11 @@ Checked against this standard on 2026-12-18.
 
 - **Name:** `load-balancer` / Load Balancer everywhere.
 - **Stack and deploy:** React + TypeScript + Vite, Vitest, `deploy.yml`.
+- **Design:** Cardstock & Forest via `src/design/`; the canvas reads the same tokens. The latency chart is a moss line over cardstock-deep, and the latest p95 is the one spark. Failures are shown by shape (crosses, dashed outlines, underlined counts), not by colour.
+- **Favicon:** `public/favicon.svg`, redrawn to section 3.
+- **Demo GIF:** `docs/demo.gif` shows round robin's queue, the switch to least connections, and a crash taken out of rotation.
+- **README:** follows the section 5 template.
 
 **To do**
 
-- [ ] **Design:** not yet on Cardstock & Forest. It uses Bricolage Grotesque and Inter Tight with its own palette. There is no `src/design/` folder and the app is not wrapped in `<Paper>`. The latency chart should use forest, moss and cardstock-deep, with spark for one highlighted value.
-- [ ] **Favicon:** `public/favicon.svg` exists; redraw it to section 3.
-- [ ] **Demo GIF:** only a still `docs/screenshot.jpg`. Replace it with `docs/demo.gif`.
-- [ ] **README:** sections are What you can do / The algorithms / The model / Checked / Development. Rename to Usage / Implementation / Development and move The algorithms, The model and Checked under Implementation as `###`s.
+- Nothing outstanding.

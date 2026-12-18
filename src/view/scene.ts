@@ -7,16 +7,23 @@ export interface Size { w: number; h: number }
 export interface Box { x: number; y: number; w: number; h: number }
 export interface Card extends Box { s: Server }
 export interface Geo { lb: Box; cards: Card[]; pad: number }
-export type Colors = Record<'ground' | 'surface' | 'raised' | 'border' | 'ink' | 'muted' | 'faint' | 'accent' | 'queue' | 'down', string>;
+export type Colors = Record<
+  'card' | 'deep' | 'hairline' | 'ink' | 'soft' | 'forest' | 'moss' | 'onForest' | 'onForestSoft' | 'spark',
+  string
+>;
 
+/** Canvas colours, read from the design tokens in src/design/tokens.css. */
 export function readColors(): Colors {
   const s = getComputedStyle(document.documentElement);
   const v = (n: string) => s.getPropertyValue(n).trim();
   return {
-    ground: v('--ground'), surface: v('--surface'), raised: v('--raised'), border: v('--border'),
-    ink: v('--ink'), muted: v('--muted'), faint: v('--faint'), accent: v('--accent'), queue: v('--api'), down: v('--down'),
+    card: v('--cardstock-light'), deep: v('--cardstock-deep'), hairline: v('--hairline'),
+    ink: v('--ink'), soft: v('--ink-soft'), forest: v('--forest'), moss: v('--forest-moss'),
+    onForest: v('--on-forest'), onForestSoft: v('--on-forest-soft'), spark: v('--spark'),
   };
 }
+
+const FONT = '"Jost", "Helvetica Neue", Arial, sans-serif';
 
 // Server speeds are service time multipliers: 2 takes twice as long, 0.5 half as long.
 export const SERVER_SPEEDS = [0.25, 1 / 3, 0.5, 2 / 3, 1, 1.5, 2, 2.5, 3, 4, 5];
@@ -104,14 +111,14 @@ export class Scene {
     const now = sim.now;
 
     // Incoming traffic.
-    ctx.fillStyle = c.muted;
-    ctx.font = '500 12px "Inter Tight", sans-serif';
+    ctx.fillStyle = c.soft;
+    ctx.font = `400 11px ${FONT}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
     if (lb.x > 120) {
-      ctx.fillText('Clients', geo.pad, lb.y + lb.h / 2 - 8);
+      ctx.fillText('CLIENTS', geo.pad, lb.y + lb.h / 2 - 8);
       ctx.fillStyle = c.ink;
-      ctx.font = '700 15px "Bricolage Grotesque", "Inter Tight", sans-serif';
+      ctx.font = `300 16px ${FONT}`;
       ctx.fillText(`${sim.rps} req/s`, geo.pad, lb.y + lb.h / 2 + 12);
     }
     const streamFrom = lb.x > 120 ? geo.pad + 70 : lb.x;
@@ -128,22 +135,19 @@ export class Scene {
     ctx.globalAlpha = 1;
 
     // The balancer.
-    rr(lb.x, lb.y, lb.w, lb.h, 10);
-    ctx.fillStyle = c.raised;
+    rr(lb.x, lb.y, lb.w, lb.h, 2);
+    ctx.fillStyle = c.forest;
     ctx.fill();
-    ctx.strokeStyle = c.accent;
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    ctx.fillStyle = c.ink;
-    ctx.font = '700 16px "Bricolage Grotesque", "Inter Tight", sans-serif';
+    ctx.fillStyle = c.onForest;
+    ctx.font = `300 18px ${FONT}`;
     ctx.fillText('Load balancer', lb.x + 16, lb.y + 32);
-    ctx.fillStyle = c.accent;
-    ctx.font = '600 13px "Inter Tight", sans-serif';
+    ctx.fillStyle = c.onForest;
+    ctx.font = `500 13px ${FONT}`;
     ctx.fillText(ALGORITHMS[sim.algo].name, lb.x + 16, lb.y + 54);
     if (lb.h > 80) {
       const healthy = sim.servers.filter((s) => s.healthy).length;
-      ctx.fillStyle = c.muted;
-      ctx.font = '500 12px "Inter Tight", sans-serif';
+      ctx.fillStyle = c.onForestSoft;
+      ctx.font = `300 12px ${FONT}`;
       ctx.fillText(`${healthy} of ${sim.servers.length} servers in rotation`, lb.x + 16, lb.y + 76);
     }
 
@@ -151,11 +155,11 @@ export class Scene {
     for (const card of geo.cards) {
       const { s, x, y } = card;
       const cw = card.w, chh = card.h;
-      rr(x, y, cw, chh, 8);
-      ctx.fillStyle = c.surface;
+      rr(x, y, cw, chh, 2);
+      ctx.fillStyle = s.up ? c.card : c.deep;
       ctx.fill();
       ctx.lineWidth = 1;
-      ctx.strokeStyle = !s.up ? c.down : c.border;
+      ctx.strokeStyle = !s.up ? c.ink : c.hairline;
       ctx.setLineDash(!s.up || !s.healthy ? [5, 4] : []);
       ctx.stroke();
       ctx.setLineDash([]);
@@ -163,28 +167,31 @@ export class Scene {
       const mid = y + chh / 2;
       ctx.globalAlpha = s.up ? 1 : 0.55;
       ctx.fillStyle = c.ink;
-      ctx.font = '700 15px "Bricolage Grotesque", "Inter Tight", sans-serif';
+      ctx.font = `400 15px ${FONT}`;
       ctx.textAlign = 'left';
       ctx.fillText(s.name, x + 14, mid - 4);
       const status = !s.up ? (s.healthy ? 'not responding' : 'out of rotation') : !s.healthy ? 'rejoining' : speedLabel(s.speed) || 'healthy';
-      ctx.fillStyle = !s.up ? c.down : s.speed !== 1 ? c.accent : c.muted;
-      ctx.font = '500 12px "Inter Tight", sans-serif';
+      ctx.fillStyle = !s.up ? c.ink : s.speed !== 1 ? c.moss : c.soft;
+      ctx.font = `${!s.up || s.speed !== 1 ? 500 : 300} 12px ${FONT}`;
       ctx.fillText(status, x + 14, mid + 14);
 
       // Workers.
       const ws = Math.min(22, chh - 30, (cw * 0.42) / s.workers - 5);
-      const wx = x + Math.min(160, cw * 0.32);
+      // Workers start clear of the longest status, so they never jump when it changes.
+      ctx.font = `500 12px ${FONT}`;
+      const labelW = ctx.measureText('out of rotation').width;
+      const wx = x + Math.max(Math.min(160, cw * 0.32), 14 + labelW + 16);
       for (let i = 0; i < s.workers; i++) {
-        rr(wx + i * (ws + 5), mid - ws / 2, ws, ws, 4);
-        if (i < s.busy) { ctx.fillStyle = c.accent; ctx.fill(); }
-        else { ctx.strokeStyle = c.muted; ctx.lineWidth = 1.2; ctx.stroke(); }
+        rr(wx + i * (ws + 5), mid - ws / 2, ws, ws, 2);
+        if (i < s.busy) { ctx.fillStyle = c.forest; ctx.fill(); }
+        else { ctx.strokeStyle = c.soft; ctx.lineWidth = 1; ctx.stroke(); }
       }
 
       // Queue.
       const qx = wx + s.workers * (ws + 5) + 18;
       const qw = cw - (qx - x) - 70;
       const per = Math.max(1, Math.floor(qw / 10));
-      ctx.fillStyle = c.queue;
+      ctx.fillStyle = c.moss;
       for (let i = 0; i < s.queue.length; i++) {
         const col = i % per, row = Math.floor(i / per);
         if (row > 1) break;
@@ -192,14 +199,14 @@ export class Scene {
         ctx.arc(qx + col * 10 + 4, mid - 5 + row * 10, 3.2, 0, Math.PI * 2);
         ctx.fill();
       }
-      if (!s.queue.length && s.up) {
-        ctx.fillStyle = c.faint;
-        ctx.font = '500 12px "Inter Tight", sans-serif';
+      if (!s.queue.length && s.up && qw > 64) {
+        ctx.fillStyle = c.soft;
+        ctx.font = `300 12px ${FONT}`;
         ctx.fillText('no queue', qx, mid + 4);
       }
       ctx.globalAlpha = 1;
-      ctx.fillStyle = s.queue.length >= s.cap ? c.down : c.muted;
-      ctx.font = '600 12px "Inter Tight", sans-serif';
+      ctx.fillStyle = s.queue.length >= s.cap ? c.ink : c.soft;
+      ctx.font = `${s.queue.length >= s.cap ? 500 : 400} 12px "IBM Plex Mono", monospace`;
       ctx.textAlign = 'right';
       ctx.fillText(`${s.queue.length}/${s.cap}`, x + cw - 14, mid + 4);
     }
@@ -221,9 +228,9 @@ export class Scene {
       ctx.fill();
     }
 
-    // Failures: a red cross at the server (or the balancer, if nothing was healthy).
+    // Failures: a cross at the server (or the balancer, if nothing was healthy).
     this.marks = this.marks.filter((m) => now - m.t0 < 600);
-    ctx.strokeStyle = c.down;
+    ctx.strokeStyle = c.ink;
     ctx.lineWidth = 2;
     for (const m of this.marks) {
       const card = m.server && geo.cards.find((cd) => cd.s.name === m.server);
@@ -245,7 +252,7 @@ export class Scene {
     const pts = sim.series.filter((p) => p.p95 !== null);
     const max = Math.max(200, ...pts.map((p) => p.p95!));
     const top = Math.ceil(max / 250) * 250;
-    cctx.strokeStyle = colors.border;
+    cctx.strokeStyle = colors.hairline;
     cctx.lineWidth = 1;
     cctx.setLineDash([3, 4]);
     for (const f of [0, 0.5, 1]) {
@@ -257,15 +264,30 @@ export class Scene {
     cctx.setLineDash([]);
     if (pts.length < 2) return top;
     const t1 = sim.now, t0 = t1 - 40000;
+    // Leave room on the right for the latest-value marker.
+    const xw = w - 8;
+    const xy = pts.map((p) => [((p.t - t0) / (t1 - t0)) * xw, h - 2 - (p.p95! / top) * (h - 4)] as const);
     cctx.beginPath();
-    pts.forEach((p, i) => {
-      const x = ((p.t - t0) / (t1 - t0)) * w;
-      const y = h - 2 - (p.p95! / top) * (h - 4);
-      i ? cctx.lineTo(x, y) : cctx.moveTo(x, y);
-    });
-    cctx.strokeStyle = colors.accent;
+    xy.forEach(([x, y], i) => (i ? cctx.lineTo(x, y) : cctx.moveTo(x, y)));
+    cctx.lineTo(xy[xy.length - 1][0], h);
+    cctx.lineTo(xy[0][0], h);
+    cctx.closePath();
+    cctx.fillStyle = colors.deep;
+    cctx.fill();
+    cctx.beginPath();
+    xy.forEach(([x, y], i) => (i ? cctx.lineTo(x, y) : cctx.moveTo(x, y)));
+    cctx.strokeStyle = colors.moss;
     cctx.lineWidth = 2;
     cctx.lineJoin = 'round';
+    cctx.stroke();
+    // The latest p95: the page's one spark.
+    const [lx, ly] = xy[xy.length - 1];
+    cctx.beginPath();
+    cctx.arc(lx, ly, 4.5, 0, Math.PI * 2);
+    cctx.fillStyle = colors.spark;
+    cctx.fill();
+    cctx.strokeStyle = colors.ink;
+    cctx.lineWidth = 1.5;
     cctx.stroke();
     return top;
   }

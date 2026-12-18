@@ -1,12 +1,24 @@
-# Load Balancer
+<p align="center">
+  <img src="public/favicon.svg" alt="" width="72">
+</p>
 
-A load balancer in front of a pool of servers, simulated in the browser. Switch routing algorithms live and watch where requests go, how queues build, and what each choice does to tail latency.
+<h1 align="center">Load Balancer</h1>
 
-**Try it:** https://himeshahuja.github.io/load-balancer/
+<p align="center">A load balancer in front of a pool of servers, simulated in the browser: switch algorithms live and watch what each does to tail latency.</p>
 
-![Least connections steering traffic away from a slow server: its queue is empty and the p95 latency chart has dropped sharply](docs/screenshot.jpg)
+<p align="center">
+  <a href="https://himeshahuja.github.io/load-balancer/"><img src="https://img.shields.io/badge/live_demo-open-CDEB3B?style=flat-square&labelColor=1F3D2B" alt="Live demo"></a>
+  <img src="https://img.shields.io/badge/React-1F3D2B?style=flat-square" alt="React">
+  <img src="https://img.shields.io/badge/TypeScript-1F3D2B?style=flat-square" alt="TypeScript">
+  <img src="https://img.shields.io/badge/Canvas-1F3D2B?style=flat-square" alt="Canvas">
+  <img src="https://img.shields.io/badge/tests-chaos_tested-3A6B4A?style=flat-square" alt="Chaos tested with Vitest">
+</p>
 
-## What you can do
+<p align="center">
+  <img src="docs/demo.gif" alt="Round robin lets a queue build on a slow server and the p95 latency chart climbs; switching to least connections brings it back down, then a crashed server fails its health checks and is taken out of rotation" width="100%">
+</p>
+
+## Usage
 
 - **Algorithm:** switch between six routing strategies while traffic is flowing.
 - **Traffic:** change requests per second.
@@ -16,7 +28,11 @@ A load balancer in front of a pool of servers, simulated in the browser. Switch 
 
 Until you touch anything, a short demo loops. It starts on round robin, switches to least connections, crashes a server and brings it back.
 
-## The algorithms
+On the stage, busy workers are filled forest squares and idle ones are outlined; queued requests are moss dots and failed requests are crosses. A server that is down or out of rotation gets a dashed outline. The latest point on the p95 chart is the spark dot. In the comparison table, the best p99 is set in forest.
+
+## Implementation
+
+### The algorithms
 
 | Algorithm | How it picks |
 | --- | --- |
@@ -40,7 +56,7 @@ With five servers, one of them 2.5× slower, at 180 requests per second:
 
 Round robin and random keep sending the slow server its full share until its queue overflows. The adaptive algorithms see it holding requests longer and route around it. Consistent hashing keeps clients sticky, which is great for caches, but its busiest clients overload their server.
 
-## The model
+### The model
 
 A discrete-event simulation in virtual milliseconds (`src/sim/sim.ts`):
 
@@ -49,7 +65,7 @@ A discrete-event simulation in virtual milliseconds (`src/sim/sim.ts`):
 - **Servers:** 4 workers and 24 queue slots each. Service times are lognormal around 60 ms, scaled by the server's speed. A full queue answers 503.
 - **Failures:** a crashed server loses its queued and in-flight requests. The balancer only finds out by timing out after 600 ms, until two failed health checks (500 ms apart) take the server out of rotation. One passing check puts it back.
 
-## Checked
+### Checked
 
 `npm test` runs:
 
@@ -66,8 +82,12 @@ npm test        # the checks above
 npm run build   # production build in dist/
 ```
 
-- `src/sim/sim.ts`: the discrete-event simulation and the six algorithms
-- `src/view/scene.ts`: draws the balancer, servers and requests, and runs the demo
-- `src/App.tsx`: the panel, comparison table, server menu and animation loop
+| Path | What it does |
+| --- | --- |
+| `src/sim/sim.ts` | The discrete-event simulation and the six algorithms |
+| `src/view/scene.ts` | Draws the balancer, servers, requests and latency chart, and runs the demo |
+| `src/App.tsx` | The panel, comparison table, server menu and animation loop |
+| `src/design/` | Cardstock & Forest tokens and components (see `DESIGN.md`) |
+| `tests/` | Chaos, hashing and tail-latency tests (Vitest) |
 
 Every push to `main` runs the tests, builds the site and publishes it to GitHub Pages.
